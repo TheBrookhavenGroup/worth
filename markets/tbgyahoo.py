@@ -1,4 +1,7 @@
 from datetime import date
+from math import isfinite
+import re
+
 import requests
 from django.utils.safestring import mark_safe
 import yfinance as yf
@@ -34,7 +37,7 @@ def yahoo_get(url):
     return website.text
 
 
-def yahooHistory(ticker):
+def yahooHistory(ticker, *, repair=None):
     """
     Get historical yahoo prices for the given ticker symbol using yfinance.
     ticker can be KCH22.NYB or ^GSPC or MSFT
@@ -42,6 +45,9 @@ def yahooHistory(ticker):
     Returns tuples with (date, open, high, low, close, volume, open_interest)
     """
     yahoo_ticker = ticker.yahoo_ticker
+    if repair is None:
+        is_equity_option = re.fullmatch(r"[A-Z][A-Z0-9.-]*[0-9]{6}[CP][0-9]{8}", yahoo_ticker)
+        repair = not ticker.is_futures and is_equity_option is None
     try:
         # Download all historical data for this ticker
         df = yf.download(
@@ -50,7 +56,7 @@ def yahooHistory(ticker):
             interval="1d",
             auto_adjust=False,
             prepost=True,  # Include pre-market and after-hours data
-            repair=not ticker.is_futures,
+            repair=repair,
         )
 
         if df.empty:
@@ -70,14 +76,17 @@ def yahooHistory(ticker):
         result = []
         for index, row in df.iterrows():
             try:
-                if any([pd.isna(i) for i in row.values]):
+                raw_close = row["Close"][yahoo_ticker]
+                if pd.isna(raw_close) or not isfinite(raw_close):
+                    continue
+                if raw_close == 0 and not ticker.is_futures:
                     continue
 
                 bar_date = index.date()
                 open_price = scale(row["Open"][yahoo_ticker])
                 high_price = scale(row["High"][yahoo_ticker])
                 low_price = scale(row["Low"][yahoo_ticker])
-                close_price = scale(row["Close"][yahoo_ticker])
+                close_price = scale(raw_close)
                 volume = row["Volume"][yahoo_ticker]
                 if pd.isna(volume):
                     volume = 0
