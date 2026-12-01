@@ -35,11 +35,11 @@ def ticker_admin_url(request, ticker):
 
 
 @ttl_cache(maxsize=1000, ttl=10)
-def get_yahoo_history(ticker):
+def get_yahoo_history(ticker, *, repair=None):
     print(f"Getting yahoo history for {ticker}.")
     if isinstance(ticker, str):
         ticker = Ticker.objects.get(ticker=ticker)
-    return yahooHistory(ticker)
+    return yahooHistory(ticker, repair=repair)
 
 
 def populate_historical_price_data(ticker, d_i=None, d_f=None, lbd_f=True):
@@ -56,19 +56,21 @@ def populate_historical_price_data(ticker, d_i=None, d_f=None, lbd_f=True):
 
 def get_historical_bar(ticker, d):
     print(f"Getting yahoo history for {ticker} on {d}.")
-    data = get_yahoo_history(ticker)
-    bar = next(filter(lambda x: x[0] >= d, data), None)
-    if bar:
-        if d == bar[0]:
+    if isinstance(ticker, str):
+        ticker = Ticker.objects.get(ticker=ticker)
+    data = get_yahoo_history(ticker, repair=False)
+    bar = next((bar for bar in data if bar[0] == d), None)
+    if bar is not None:
+        return bar
+
+    if not ticker.is_futures:
+        data = get_yahoo_history(ticker, repair=True) or data
+
+    for i, bar in enumerate(data):
+        if bar[0] == d:
             return bar
-
-        # Get last bar prior to d
-        i = data.index(bar)
-        if i >= 0:
-            return data[i - 1]
-
-        return None
-
+        if bar[0] > d:
+            return data[i - 1] if i > 0 else None
     return None
 
 
