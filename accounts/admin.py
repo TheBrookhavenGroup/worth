@@ -236,6 +236,11 @@ class CashRecordAdmin(admin.ModelAdmin):
         assign_unassigned_expenses,
     ]
 
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        initial.setdefault("account", Account.objects.get(name="SoFiChecking").pk)
+        return initial
+
     def get_changelist(self, request, **kwargs):
         return CashRecordChangeList
 
