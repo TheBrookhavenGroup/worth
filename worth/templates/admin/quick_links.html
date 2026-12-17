@@ -103,10 +103,7 @@
       <div class="dropdown-submenu">
         <a class="dropdown-item dropdown-toggle" href="#">Bills</a>
         <div class="dropdown-menu">
-          <form method="post" action="{% url 'water_bill' %}" target="_blank" class="m-0">
-            {% csrf_token %}
-            <button class="dropdown-item" type="submit">Water</button>
-          </form>
+          <a class="dropdown-item" target="_blank" href="{% url 'bills:water' %}">Water</a>
         </div>
       </div>
 

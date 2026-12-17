@@ -15,6 +15,8 @@ fallback_config_file = Path("/root/dev/tbg/dotfiles/secrets/worth/.worth")
 if not config_file.exists() and Path.home() == Path("/root") and fallback_config_file.exists():
     config_file = fallback_config_file
 
+WORTH_CONFIG_FILE = config_file
+
 if config_file.exists():
     config = configparser.ConfigParser(interpolation=None)
     config.read(config_file)
@@ -69,6 +71,7 @@ INSTALLED_APPS = [
     "crispy_bootstrap4",
     "easyaudit",
     "accounts",
+    "bills.apps.BillsConfig",
     "markets",
     "trades",
     "analytics",

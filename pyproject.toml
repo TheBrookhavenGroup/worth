@@ -33,8 +33,11 @@ dependencies = [
 #taxmanifest = "scripts.tax_manifest:main"
 
 [tool.setuptools]
-packages = ["worth", "trades", "markets", "accounts", "analytics"]
+packages = ["worth", "trades", "markets", "accounts", "analytics", "bills", "scripts"]
 include-package-data = true
+
+[tool.setuptools.package-data]
+bills = ["templates/bills/*.html"]
 
 [tool.black]
 line-length = 99

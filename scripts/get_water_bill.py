@@ -5,11 +5,11 @@ import base64
 import configparser
 import getpass
 import json
+import os
 import re
 import sys
-import tempfile
 import warnings
-from datetime import datetime
+from datetime import date, datetime
 from html.parser import HTMLParser
 from http.client import HTTPException
 from http.cookiejar import CookieJar
@@ -29,6 +29,10 @@ ACCOUNT_ID = BILLING_URL.rsplit("/", 1)[1]
 
 class PortalError(Exception):
     pass
+
+
+class MissingCredentials(PortalError):
+    """The caller must ask the user for the water portal credentials."""
 
 
 def origin(url):
@@ -52,6 +56,9 @@ def request(session, url, fields=None, headers=None, *, stage, source=None):
     origin(url)
     data = urlencode(fields).encode() if fields is not None else None
     req = Request(url, data=data, headers=headers or {})
+    if url == CALLBACK and data is not None:
+        # The Microsoft form's Origin belongs only to the POST, not the redirected GET.
+        req.add_unredirected_header("Origin", LOGIN)
     if source and origin(source) == origin(url) == PORTAL:
         # Keep the referring page local to the portal and omit query parameters.
         req.add_unredirected_header("Referer", PORTAL + urlsplit(source).path)
@@ -93,10 +100,10 @@ class CallbackForm(HTMLParser):
             self.in_callback = False
 
 
-def water_settings(*, interactive=False):
+def read_config(config_file=None):
     config = configparser.ConfigParser(interpolation=None)
     try:
-        with (Path.home() / ".worth").open(encoding="utf-8") as source:
+        with Path(config_file or "~/.worth").expanduser().open(encoding="utf-8") as source:
             config.read_file(source)
     except FileNotFoundError:
         pass
@@ -104,13 +111,17 @@ def water_settings(*, interactive=False):
         raise PortalError("Cannot open ~/.worth. Check the file and its permissions.") from None
     except (configparser.Error, UnicodeError):
         raise PortalError("Cannot parse ~/.worth. Check its INI format.") from None
+    return config
 
+
+def water_settings(*, interactive=False, config_file=None):
+    config = read_config(config_file)
     username = config.get("WATER", "user", fallback="")
     password = config.get("WATER", "pass", fallback="")
     if username and password:
         return username, password
     if not interactive or not sys.stdin.isatty():
-        raise PortalError("Set both user and pass in the [WATER] section of ~/.worth.")
+        raise MissingCredentials("Set both user and pass in the [WATER] section of ~/.worth.")
 
     username = input("Username: ").strip()
     if not username:
@@ -123,8 +134,7 @@ def water_settings(*, interactive=False):
     return username, password
 
 
-def sign_in(session, *, interactive=False):
-    username, password = water_settings(interactive=interactive)
+def sign_in(session, username, password):
     url, content = request(session, BILLING_URL, stage="opening the portal")
     parts = urlsplit(url)
     if (
@@ -187,8 +197,8 @@ def sign_in(session, *, interactive=False):
             session,
             CALLBACK,
             form,
-            {"Origin": LOGIN, "Referer": LOGIN + "/"},
-            stage="returning to the portal after sign-in",
+            headers={"Referer": LOGIN + "/"},
+            stage="completing portal sign-in",
         )
     if origin(url) != PORTAL:
         raise PortalError("The portal did not accept the sign-in callback.")
@@ -235,12 +245,15 @@ def validate_pdf(pdf):
     return pdf
 
 
-def download_latest_bill(*, interactive=False):
+def download_latest_bill(*, interactive=False, credentials=None):
     session = build_opener(PortalRedirects(), HTTPCookieProcessor(CookieJar()))
     session.addheaders = [
         ("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) " "Gecko/20100101 Firefox/140.0")
     ]
-    token = sign_in(session, interactive=interactive)
+    if credentials is None:
+        credentials = water_settings(interactive=interactive)
+    token = sign_in(session, *credentials)
+    del credentials
     headers = {
         "Authorization": "Bearer " + token,
         "Origin": PORTAL,
@@ -265,18 +278,27 @@ def download_latest_bill(*, interactive=False):
     return attachment_pdf(json.loads(body))
 
 
-def save_bill(pdf):
+def save_bill(pdf, *, config_file=None, today=None):
     validate_pdf(pdf)
-    with tempfile.NamedTemporaryFile(
-        dir=Path.cwd(), prefix="water-bill-", suffix=".pdf", delete=False
-    ) as dest:
-        try:
+    location = read_config(config_file).get("WATER", "PATH", fallback="")
+    directory = Path(location or ".").expanduser().resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{today or date.today():%Y%m%d}WaterBill.pdf"
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if not path.is_symlink() and path.is_file() and path.read_bytes() == pdf:
+            return path
+        raise PortalError(
+            f"A different file already exists at {path}. Nothing overwritten."
+        ) from None
+    try:
+        with os.fdopen(fd, "wb") as dest:
             dest.write(pdf)
-            dest.flush()
-        except OSError:
-            Path(dest.name).unlink(missing_ok=True)
-            raise
-    return Path(dest.name)
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
+    return path
 
 
 def main():
