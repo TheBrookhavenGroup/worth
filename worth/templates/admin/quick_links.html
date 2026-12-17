@@ -100,6 +100,16 @@
         </div>
       </div>
 
+      <div class="dropdown-submenu">
+        <a class="dropdown-item dropdown-toggle" href="#">Bills</a>
+        <div class="dropdown-menu">
+          <form method="post" action="{% url 'water_bill' %}" target="_blank" class="m-0">
+            {% csrf_token %}
+            <button class="dropdown-item" type="submit">Water</button>
+          </form>
+        </div>
+      </div>
+
       <div class="dropdown-divider"></div>
       <a class="dropdown-item" target="_blank" href="/admin/">Admin Home</a>
     </div>

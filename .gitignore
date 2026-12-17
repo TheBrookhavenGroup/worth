@@ -27,3 +27,7 @@ build/
 dist/
 *.egg-info/
 *.dist-info/
+
+# Private water portal captures and bills
+baltcountywater.baltimorecity.gov*.har
+water-bill-*.pdf
