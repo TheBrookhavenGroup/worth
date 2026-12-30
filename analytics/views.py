@@ -227,7 +227,7 @@ class TickerView(LoginRequiredMixin, TemplateView):
         try:
             context["price"] = get_price(ticker)
             context["price_retrieved_at"] = our_now()
-        except IndexError:
+        except LookupError:
             context["msg"] = "Could not get a price for this ticker."
 
         if is_near_zero(pos):
@@ -290,7 +290,7 @@ class TickerView(LoginRequiredMixin, TemplateView):
                 else:
                     try:
                         mark = get_price(ticker, d=trading_day)
-                    except (IndexError, LookupError):
+                    except LookupError:
                         mark = None
                     marks[trading_day] = mark if mark else float("nan")
             mark_prices = df["d"].map(marks)
